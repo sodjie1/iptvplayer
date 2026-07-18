@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sodjie IPTV Player</title>
+    
+    <!-- Tailwind CSS for a modern layout -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Lucide Icons for vector icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    
+    <!-- 1. Hls.js Library UPDATED (v1.5.8) -->
+    <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.8/dist/hls.min.js"></script>
+    
+    <!-- 2. MUX.JS ADDED (Sikreto sa paspas nga stream conversion ug walay lag) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/mux.js/6.0.1/mux.min.js"></script>
+    
+    <!-- 3. Shaka Player Library UPDATED (v4.7.7) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/shaka-player/4.7.7/shaka-player.compiled.js"></script>
+    
+    <style>
+        ::-webkit-scrollbar {
+            width: 5px;
+            height: 5px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #0f172a;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #334155;
+            border-radius: 10px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #0ea5e9;
+        }
+        
+        html, body {
+            height: 100vh;
+            min-height: 100vh;
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+        }
+    </style>
+</head>
+<body class="bg-zinc-950 text-slate-100 font-sans flex flex-col h-screen overflow-hidden">
+
+    <header class="bg-zinc-900 border-b border-zinc-800 px-6 py-4 flex items-center justify-between shrink-0">
+        <div class="flex items-center gap-3">
+            <div class="bg-gradient-to-r from-sky-500 to-indigo-600 p-2.5 rounded-xl shadow-lg shadow-sky-500/10">
+                <i data-lucide="tv" class="w-6 h-6 text-white animate-pulse"></i>
+            </div>
+            <div>
+                <h1 class="text-base md:text-lg font-bold tracking-wide bg-gradient-to-r from-sky-400 to-indigo-300 bg-clip-text text-transparent leading-none">SODJIE IPTV</h1>
+                <p class="text-[10px] text-zinc-400 font-medium mt-1">Multi-Format Stream Player (Powered by Mux.js)</p>
+            </div>
+        </div>
+        
+        <div class="flex items-center gap-2">
+            <a href="login.php" class="flex items-center gap-2 bg-zinc-800 hover:bg-zinc-700 text-slate-300 text-xs font-semibold px-4 py-2.5 rounded-lg border border-zinc-700 transition-all">
+                <i data-lucide="shield-check" class="w-4 h-4 text-emerald-500"></i>
+                Admin Area
+            </a>
+        </div>
+    </header>
+
+    <div class="flex-1 flex flex-col md:flex-row overflow-hidden min-h-0">
+        
+        <!-- VIDEO PLAYER AREA -->
+        <section class="w-full md:flex-1 bg-black flex flex-col justify-between relative overflow-hidden shrink-0 md:shrink">
+            <div class="flex-1 flex items-center justify-center relative bg-zinc-950 aspect-video md:aspect-auto overflow-hidden">
+                <video id="videoPlayer" class="w-full h-full object-contain" controls autoplay playsinline></video>
+                
+                <!-- LOADING INDICATOR WHILE STREAM LOADS -->
+                <div id="videoLoader" class="hidden absolute inset-0 bg-black/80 flex flex-col items-center justify-center z-10">
+                    <div class="relative flex items-center justify-center mb-2">
+                        <div class="w-12 h-12 border-4 border-sky-500/30 border-t-sky-500 rounded-full animate-spin"></div>
+                        <i data-lucide="play" class="w-5 h-5 text-sky-400 absolute"></i>
+                    </div>
+                    <p class="text-xs font-medium text-slate-300">Connecting to stream...</p>
+                    <p id="loaderChannelName" class="text-[10px] text-zinc-500 mt-0.5 truncate max-w-[80%]"></p>
+                </div>
+            </div>
+
+            <!-- CURRENT CHANNEL INFORMATION -->
+            <div class="p-3.5 bg-zinc-900 border-t border-zinc-800 shrink-0 flex items-center justify-between gap-3">
+                <div class="min-w-0 flex-1">
+                    <div class="flex items-center gap-1.5">
+                        <span id="currentCategory" class="text-[8px] bg-sky-950 text-sky-400 border border-sky-800/50 px-1.5 py-0.5 rounded font-bold uppercase tracking-wider shrink-0">Default</span>
+                        <h2 id="currentChannelTitle" class="text-xs md:text-sm font-bold text-slate-100 truncate">No stream playing currently...</h2>
+                    </div>
+                </div>
+                <div class="flex items-center gap-1 shrink-0">
+                    <button id="favoriteBtn" onclick="toggleFavorite(event)" class="p-1.5 bg-zinc-800 hover:bg-zinc-700 text-amber-500 rounded-md border border-zinc-700 transition" title="Add to Favorites">
+                        <i data-lucide="star" id="favIcon" class="w-3.5 h-3.5"></i>
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- SIDEBAR CHANNELS -->
+        <aside class="w-full md:w-80 lg:w-90 flex-1 md:flex-none bg-zinc-900 flex flex-col border-t md:border-t-0 md:border-l border-zinc-800 min-h-0">
+            <div class="p-3 border-b border-zinc-800 space-y-2 shrink-0">
+                <div class="relative">
+                    <i data-lucide="search" class="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-2.5"></i>
+                    <input type="text" id="searchInput" oninput="filterChannels()" placeholder="Search for a channel..." class="w-full bg-zinc-950 border border-zinc-800 focus:border-sky-500 rounded-md py-1.5 pl-8 pr-3 text-xs text-slate-200 placeholder-zinc-500 focus:outline-none transition-all">
+                </div>
+                <div class="flex items-center gap-1.5">
+                    <label class="text-[10px] text-zinc-400 shrink-0 font-semibold uppercase">Group:</label>
+                    <select id="categoryFilter" onchange="filterChannels()" class="flex-1 bg-zinc-950 border border-zinc-800 focus:border-sky-500 rounded-md py-1 px-2 text-[11px] text-slate-200 focus:outline-none cursor-pointer">
+                        <option value="All">All Groups</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="flex-1 overflow-y-auto p-3 space-y-1.5 min-h-0" id="channelList">
+                <div class="text-center py-8 text-zinc-500 text-xs">
+                    Loading channels list...
+                </div>
+            </div>
+
+            <div class="p-2.5 bg-zinc-950 border-t border-zinc-800 flex justify-between items-center text-[10px] text-zinc-500 shrink-0">
+                <span id="channelCount">Channels: 0</span>
+                <span class="flex items-center gap-1 text-emerald-500 font-semibold">
+                    <span class="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-ping"></span>
+                    Live DB Connected
+                </span>
+            </div>
+        </aside>
+    </div>
+
+    <div id="toast" class="fixed bottom-4 right-4 z-50 transform translate-y-12 opacity-0 bg-zinc-900 border border-zinc-800 shadow-2xl rounded-lg p-3 flex items-center gap-2 transition-all duration-300 max-w-xs">
+        <div id="toastIconBg" class="bg-emerald-500/10 p-1.5 rounded text-emerald-400">
+            <i id="toastIcon" data-lucide="check-circle-2" class="w-4 h-4"></i>
+        </div>
+        <div>
+            <p id="toastMessage" class="text-xs font-semibold text-slate-200">Success!</p>
+        </div>
+    </div>
+
+    <script>
+        let channels = [];
+        let activeIndex = null;
+        let hls = null;
+        let shakaPlayer = null;
+        let hlsRetryCount = 0;
+        const MAX_RETRIES = 5; // Gitas-an nato ang retries para sa stability
+
+        window.addEventListener('DOMContentLoaded', () => {
+            lucide.createIcons();
+            loadChannelsFromDatabase();
+            
+            // Install Shaka polyfills (and Mux.js integration is automatic)
+            shaka.polyfill.installAll();
+        });
+
+        async function loadChannelsFromDatabase() {
+            const container = document.getElementById('channelList');
+            try {
+                const response = await fetch('api.php');
+                if (response.ok) {
+                    channels = await response.json();
+                    
+                    const favs = JSON.parse(localStorage.getItem('iptv_favs') || '[]');
+                    channels.forEach(ch => {
+                        if (favs.includes(ch.url)) ch.favorite = true;
+                    });
+
+                    populateCategories();
+                    renderChannels();
+
+                    if (channels.length > 0) {
+                        selectChannel(0);
+                    } else {
+                        container.innerHTML = `
+                            <div class="text-center py-8 text-zinc-500 text-xs">
+                                No channels in the database. Please add them in the Admin Panel.
+                            </div>
+                        `;
+                    }
+                } else {
+                    showToast("Could not load the database.", "error");
+                }
+            } catch (err) {
+                console.error(err);
+                showToast("Could not connect to api.php.", "error");
+            }
+        }
+
+        function showToast(message, type = 'success') {
+            const toast = document.getElementById('toast');
+            const toastMessage = document.getElementById('toastMessage');
+            const toastIcon = document.getElementById('toastIcon');
+            const toastIconBg = document.getElementById('toastIconBg');
+
+            toastMessage.innerText = message;
+            
+            if (type === 'success') {
+                toastIconBg.className = "bg-emerald-500/10 p-1.5 rounded text-emerald-400";
+                toastIcon.setAttribute('data-lucide', 'check-circle-2');
+            } else if (type === 'error') {
+                toastIconBg.className = "bg-red-500/10 p-1.5 rounded text-red-400";
+                toastIcon.setAttribute('data-lucide', 'x-circle');
+            } else if (type === 'info') {
+                toastIconBg.className = "bg-sky-500/10 p-1.5 rounded text-sky-400";
+                toastIcon.setAttribute('data-lucide', 'info');
+            }
+            
+            lucide.createIcons();
+            toast.classList.remove('translate-y-12', 'opacity-0');
+            toast.classList.add('translate-y-0', 'opacity-100');
+
+            setTimeout(() => {
+                toast.classList.remove('translate-y-0', 'opacity-100');
+                toast.classList.add('translate-y-12', 'opacity-0');
+            }, 3000);
+        }
+
+        function populateCategories() {
+            const filterSelect = document.getElementById('categoryFilter');
+            const previousVal = filterSelect.value;
+            
+            const groups = new Set();
+            channels.forEach(ch => { if (ch.group) groups.add(ch.group.trim()); });
+
+            filterSelect.innerHTML = '<option value="All">All Groups</option>';
+            filterSelect.innerHTML += '<option value="Favorites">⭐️ Favorites</option>';
+            
+            groups.forEach(grp => {
+                const opt = document.createElement('option');
+                opt.value = grp;
+                opt.innerText = grp;
+                filterSelect.appendChild(opt);
+            });
+
+            if (Array.from(groups).includes(previousVal) || previousVal === 'Favorites') {
+                filterSelect.value = previousVal;
+            }
+        }
+
+        function renderChannels() {
+            const container = document.getElementById('channelList');
+            const query = document.getElementById('searchInput').value.toLowerCase().trim();
+            const selectedCat = document.getElementById('categoryFilter').value;
+            
+            container.innerHTML = '';
+            let matchedCount = 0;
+
+            channels.forEach((ch, index) => {
+                const matchesSearch = ch.name.toLowerCase().includes(query) || (ch.group && ch.group.toLowerCase().includes(query));
+                
+                let matchesCategory = true;
+                if (selectedCat === 'Favorites') {
+                    matchesCategory = ch.favorite === true;
+                } else if (selectedCat !== 'All') {
+                    matchesCategory = ch.group === selectedCat;
+                }
+
+                if (matchesSearch && matchesCategory) {
+                    matchedCount++;
+                    const activeClass = (index === activeIndex) ? 'bg-sky-950/40 border-sky-500/80 shadow-inner' : 'bg-zinc-900 border-zinc-800 hover:bg-zinc-800/60 hover:border-zinc-700';
+                    const groupLabel = ch.group ? `<span class="text-[8px] text-sky-400 font-semibold uppercase tracking-wider block mb-0.5">${ch.group}</span>` : '';
+                    
+                    const logoMarkup = ch.logo ? 
+                        `<img src="${ch.logo}" alt="Logo" onerror="this.src='https://placehold.co/40x40/101010/0ea5e9?text=TV'" class="w-8 h-8 rounded-md object-cover shrink-0 bg-black/40 border border-zinc-800">` :
+                        `<div class="w-8 h-8 rounded-md bg-sky-950/40 text-sky-400 border border-sky-900/40 flex items-center justify-center shrink-0">
+                             <i data-lucide="tv-2" class="w-4 h-4"></i>
+                         </div>`;
+
+                    const item = document.createElement('div');
+                    item.className = `p-2 border rounded-lg flex items-center justify-between gap-2.5 cursor-pointer transition-all duration-200 group relative ${activeClass}`;
+                    item.onclick = () => selectChannel(index);
+                    
+                    item.innerHTML = `
+                        <div class="flex items-center gap-2 flex-1 min-w-0">
+                            ${logoMarkup}
+                            <div class="min-w-0 flex-1">
+                                ${groupLabel}
+                                <h4 class="text-xs font-bold text-slate-200 truncate pr-3 group-hover:text-sky-300 transition-colors">${ch.name}</h4>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-1 shrink-0" onclick="event.stopPropagation()">
+                            <button onclick="toggleChannelFavorite(${index})" class="text-zinc-500 hover:text-amber-400 p-1 transition" title="Add to Favorites">
+                                <i data-lucide="star" class="w-3.5 h-3.5 ${ch.favorite ? 'fill-amber-400 text-amber-400' : ''}"></i>
+                            </button>
+                        </div>
+                    `;
+
+                    container.appendChild(item);
+                }
+            });
+
+            document.getElementById('channelCount').innerText = `Channels: ${matchedCount}`;
+            lucide.createIcons();
+        }
+
+        function filterChannels() { renderChannels(); }
+
+        function toggleChannelFavorite(index) {
+            channels[index].favorite = !channels[index].favorite;
+            const favs = JSON.parse(localStorage.getItem('iptv_favs') || '[]');
+            const url = channels[index].url;
+
+            if (channels[index].favorite) {
+                if (!favs.includes(url)) favs.push(url);
+            } else {
+                const idx = favs.indexOf(url);
+                if (idx > -1) favs.splice(idx, 1);
+            }
+            localStorage.setItem('iptv_favs', JSON.stringify(favs));
+            renderChannels();
+            
+            if (index === activeIndex) updateFavIconState(channels[index].favorite);
+            showToast(`${channels[index].favorite ? 'Added to' : 'Removed from'} favorites.`, 'info');
+        }
+
+        function updateFavIconState(isFav) {
+            const favIcon = document.getElementById('favIcon');
+            const favoriteBtn = document.getElementById('favoriteBtn');
+            if (isFav) {
+                favIcon.classList.add('fill-amber-400', 'text-amber-400');
+                favoriteBtn.classList.add('border-amber-500/30', 'bg-amber-500/10');
+            } else {
+                favIcon.classList.remove('fill-amber-400', 'text-amber-400');
+                favoriteBtn.classList.remove('border-amber-500/30', 'bg-amber-500/10');
+            }
+        }
+
+        function toggleFavorite(event) {
+            if (activeIndex === null) return;
+            toggleChannelFavorite(activeIndex);
+        }
+
+        function selectChannel(index) {
+            if (index < 0 || index >= channels.length) return;
+            
+            activeIndex = index;
+            const ch = channels[index];
+
+            document.getElementById('currentChannelTitle').innerText = ch.name;
+            document.getElementById('currentCategory').innerText = ch.group || 'Default';
+            document.getElementById('loaderChannelName').innerText = ch.name;
+
+            updateFavIconState(ch.favorite);
+            playStream(ch.url);
+            renderChannels();
+        }
+
+        // =========================================================================
+        // REFINED PLAYSTREAM WITH MUX.JS INTEGRATION & AGGRESSIVE RECOVERY
+        // =========================================================================
+        async function playStream(url) {
+            const video = document.getElementById('videoPlayer');
+            const loader = document.getElementById('videoLoader');
+
+            loader.classList.remove('hidden');
+            hlsRetryCount = 0;
+
+            if (hls) {
+                hls.destroy();
+                hls = null;
+            }
+
+            if (shakaPlayer) {
+                await shakaPlayer.destroy();
+                shakaPlayer = null;
+            }
+
+            const isDash = url.includes('.mpd');
+
+            if (isDash) {
+                // ==========================
+                // SHAKA PLAYER (DASH) SETUP
+                // ==========================
+                if (shaka.Player.isBrowserSupported()) {
+                    shakaPlayer = new shaka.Player(video);
+                    
+                    // Advanced configurations for seamless playback
+                    shakaPlayer.configure({
+                        streaming: {
+                            bufferingGoal: 30, // Load 30 seconds ahead
+                            rebufferingGoal: 2, // Resume play after 2 seconds buffered
+                            bufferBehind: 10,
+                            retryParameters: {
+                                maxAttempts: MAX_RETRIES,
+                                baseDelay: 1000,
+                                backoffFactor: 2
+                            }
+                        },
+                        manifest: {
+                            retryParameters: { maxAttempts: MAX_RETRIES }
+                        }
+                    });
+
+                    shakaPlayer.addEventListener('error', (event) => {
+                        console.error('Shaka Error:', event.detail);
+                    });
+
+                    try {
+                        await shakaPlayer.load(url);
+                        video.play();
+                        loader.classList.add('hidden');
+                    } catch (e) {
+                        console.error('Shaka Load Error:', e);
+                        loader.classList.add('hidden');
+                        showToast("Could not play the DASH stream.", "error");
+                    }
+                } else {
+                    loader.classList.add('hidden');
+                    showToast("Browser does not support DASH playback.", "error");
+                }
+            } else {
+                // ==========================
+                // HLS.JS (M3U8) SETUP
+                // ==========================
+                if (Hls.isSupported()) {
+                    hls = new Hls({
+                        enableWorker: true,
+                        lowLatencyMode: true,
+                        
+                        // Aggressive buffering rules
+                        backBufferLength: 90, 
+                        maxBufferLength: 30,
+                        maxMaxBufferLength: 60,
+                        
+                        // Aggressive retry logic for stability
+                        manifestLoadingMaxRetry: MAX_RETRIES,
+                        manifestLoadingRetryDelay: 1000,
+                        levelLoadingMaxRetry: MAX_RETRIES,
+                        fragLoadingMaxRetry: MAX_RETRIES,
+                    });
+                    
+                    hls.loadSource(url);
+                    hls.attachMedia(video);
+
+                    hls.on(Hls.Events.MANIFEST_PARSED, function() {
+                        video.play()
+                            .then(() => loader.classList.add('hidden'))
+                            .catch(() => loader.classList.add('hidden'));
+                    });
+
+                    hls.on(Hls.Events.ERROR, function(event, data) {
+                        if (data.fatal) {
+                            switch (data.type) {
+                                case Hls.ErrorTypes.NETWORK_ERROR:
+                                    if (hlsRetryCount < MAX_RETRIES) {
+                                        hlsRetryCount++;
+                                        console.warn(`Stream connection lost. Retrying... (${hlsRetryCount}/${MAX_RETRIES})`);
+                                        hls.startLoad();
+                                    } else {
+                                        loader.classList.add('hidden');
+                                        showToast("Connection to the stream was lost.", "error");
+                                    }
+                                    break;
+                                case Hls.ErrorTypes.MEDIA_ERROR:
+                                    console.warn('Stream media error detected. Mux.js attempting recovery...');
+                                    hls.recoverMediaError(); // Mux.js handles TS to MP4 fixes here
+                                    break;
+                                default:
+                                    hls.destroy();
+                                    loader.classList.add('hidden');
+                                    showToast("Could not play the stream.", "error");
+                                    break;
+                            }
+                        }
+                    });
+                } 
+                // Fallback for Safari (iOS natively supports HLS)
+                else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+                    video.src = url;
+                    video.addEventListener('loadedmetadata', function() {
+                        video.play();
+                        loader.classList.add('hidden');
+                    });
+                    video.addEventListener('error', function() {
+                        loader.classList.add('hidden');
+                        showToast("Could not load the stream.", "error");
+                    });
+                } else {
+                    loader.classList.add('hidden');
+                    showToast("Your browser does not support HLS streams.", "error");
+                }
+            }
+        }
+    </script>
+</body>
+</html>
